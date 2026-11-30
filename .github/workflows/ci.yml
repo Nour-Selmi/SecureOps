@@ -49,6 +49,20 @@ jobs:
           -Dsonar.projectKey=${{ secrets.SONAR_PROJECT_KEY }}
           -Dsonar.projectKey=${{ secrets.SONAR_PROJECT_KEY }}
           -Dsonar.qualitygate.wait=true
+            - name: Archiver le .jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: secureops-jar
+          path: target/*.jar
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Archiver le rapport de couverture JaCoCo
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/
+          retention-days: 30
   
   docker:
       runs-on: ubuntu-latest
@@ -83,3 +97,51 @@ jobs:
           run: |
             docker push $IMAGE:${{ github.sha }}
             docker push $IMAGE:latest
+               - name: Générer le rapport Trivy (texte)
+          uses: aquasecurity/trivy-action@TON-HASH-ACTUEL # ta version
+          with:
+            image-ref: ${{ env.IMAGE }}:${{ github.sha }}
+            format: table
+            output: trivy-report.txt
+            severity: HIGH,CRITICAL
+            ignore-unfixed: true
+            exit-code: '0'
+            trivyignores: .trivyignore
+
+        - name: Générer le rapport Trivy (JSON)
+          uses: aquasecurity/trivy-action@TON-HASH-ACTUEL # ta version
+          with:
+            image-ref: ${{ env.IMAGE }}:${{ github.sha }}
+            format: json
+            output: trivy-report.json
+            severity: HIGH,CRITICAL
+            ignore-unfixed: true
+            exit-code: '0'
+            trivyignores: .trivyignore
+
+        - name: Scanner l'image avec Trivy (bloquant)
+          uses: aquasecurity/trivy-action@TON-HASH-ACTUEL # ta version
+          with:
+            image-ref: ${{ env.IMAGE }}:${{ github.sha }}
+            severity: HIGH,CRITICAL
+            ignore-unfixed: true
+            exit-code: '1'
+            trivyignores: .trivyignore
+
+        - name: Afficher le rapport Trivy dans le résumé du run
+          if: always()
+          run: |
+            echo '## Rapport Trivy' >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            cat trivy-report.txt >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+
+        - name: Archiver le rapport Trivy
+          if: always()
+          uses: actions/upload-artifact@v4
+          with:
+            name: trivy-report
+            path: |
+              trivy-report.txt
+              trivy-report.json
+            retention-days: 30
